@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 
 use App\Infrastructure\ContainerInterface;
 
+// src/Http/Controllers/SitemapController.php
+
 class SitemapController implements ControllerInterface
 {
     private ContainerInterface $container;
@@ -14,10 +16,6 @@ class SitemapController implements ControllerInterface
         $this->container = $container;
     }
 
-    /**
-     * Интерфейс ControllerInterface требует эти параметры,
-     * но для sitemap они не используются.
-     */
     public function handle(string $page, string $lang): string
     {
         header('Content-Type: application/xml; charset=UTF-8');
@@ -25,6 +23,7 @@ class SitemapController implements ControllerInterface
         $router = $this->container->get('router');
         $config = $this->container->get('config');
         $allowedLanguages = $config['app']['allowed_languages'] ?? ['ru', 'en'];
+        $defaultLang = $allowedLanguages[0] ?? 'ru';
 
         $routes = $router->getAllRoutes();
 
@@ -33,13 +32,13 @@ class SitemapController implements ControllerInterface
         $xml .= '        xmlns:xhtml="http://www.w3.org/1999/xhtml">' . "\n";
 
         foreach ($routes as $pageName => $routeConfig) {
-            // Пропускаем сам sitemap — он не должен быть в sitemap
+            // Пропускаем сам sitemap
             if ($pageName === 'sitemap') {
                 continue;
             }
 
-            // Получаем список URL для данной страницы
-            $urls = $this->getUrlsForPage($pageName, $allowedLanguages);
+            // Получаем список URL для данной страницы (теперь по одному блоку <url> на каждый язык)
+            $urls = $this->getUrlsForPage($pageName, $allowedLanguages, $defaultLang);
 
             foreach ($urls as $urlData) {
                 $xml .= "  <url>\n";
@@ -48,7 +47,7 @@ class SitemapController implements ControllerInterface
                 $xml .= "    <changefreq>" . $urlData['changefreq'] . "</changefreq>\n";
                 $xml .= "    <priority>" . $urlData['priority'] . "</priority>\n";
 
-                // Hreflang для всех языковых версий
+                // Hreflang для всех языковых версий (для текущего набора параметров, например, doc=book)
                 foreach ($allowedLanguages as $hreflang) {
                     $href = $this->buildUrl($pageName, $hreflang, $urlData['params'] ?? []);
                     $xml .= '    <xhtml:link rel="alternate" hreflang="'
@@ -57,8 +56,9 @@ class SitemapController implements ControllerInterface
                         . $this->escapeXml($href)
                         . "\" />\n";
                 }
-                // x-default на русский
-                $defaultHref = $this->buildUrl($pageName, 'ru', $urlData['params'] ?? []);
+
+                // x-default на основной язык
+                $defaultHref = $this->buildUrl($pageName, $defaultLang, $urlData['params'] ?? []);
                 $xml .= '    <xhtml:link rel="alternate" hreflang="x-default" href="'
                     . $this->escapeXml($defaultHref)
                     . "\" />\n";
@@ -74,39 +74,25 @@ class SitemapController implements ControllerInterface
 
     /**
      * Возвращает список URL для страницы.
-     * Для страниц с доп. параметрами (например, license) возвращает несколько URL.
+     * Теперь генерирует отдельный элемент для каждого языка.
      */
-    private function getUrlsForPage(string $pageName, array $allowedLanguages): array
+    private function getUrlsForPage(string $pageName, array $allowedLanguages, string $defaultLang): array
     {
         $priority = $this->getPriority($pageName);
         $changefreq = $this->getChangefreq($pageName);
 
-        return match ($pageName) {
-            'license' => $this->getLicenseUrls($priority, $changefreq),
-            default => [
-                [
-                    'url' => $this->buildUrl($pageName, $allowedLanguages[0] ?? 'ru'),
-                    'priority' => $priority,
-                    'changefreq' => $changefreq,
-                ],
-            ],
-        };
-    }
+        if ($pageName === 'license') {
+            return $this->getLicenseUrls($priority, $changefreq, $allowedLanguages, $defaultLang);
+        }
 
-    /**
-     * Для страницы license генерируем URL для каждого документа.
-     */
-    private function getLicenseUrls(string $priority, string $changefreq): array
-    {
-        $docs = ['overview', 'book', 'site', 'code', 'dmca'];
+        // Для обычных страниц генерируем отдельный <url> блок для каждого языка
         $urls = [];
-
-        foreach ($docs as $doc) {
+        foreach ($allowedLanguages as $lang) {
             $urls[] = [
-                'url' => $this->buildUrl('license', 'ru', ['doc' => $doc]),
+                'url' => $this->buildUrl($pageName, $lang),
                 'priority' => $priority,
                 'changefreq' => $changefreq,
-                'params' => ['doc' => $doc],
+                'params' => [], // Базовые параметры уже обрабатываются внутри buildUrl
             ];
         }
 
@@ -114,24 +100,61 @@ class SitemapController implements ControllerInterface
     }
 
     /**
+     * Для страницы license генерируем URL для каждого документа на каждом языке.
+     */
+    private function getLicenseUrls(string $priority, string $changefreq, array $allowedLanguages, string $defaultLang): array
+    {
+        $docs = ['overview', 'book', 'site', 'code', 'dmca'];
+        $urls = [];
+
+        foreach ($docs as $doc) {
+            foreach ($allowedLanguages as $lang) {
+                $urls[] = [
+                    'url' => $this->buildUrl('license', $lang, ['doc' => $doc]),
+                    'priority' => $priority,
+                    'changefreq' => $changefreq,
+                    'params' => ['doc' => $doc],
+                ];
+            }
+        }
+
+        return $urls;
+    }
+
+    /**
      * Формирует URL для страницы.
-     * Логика строго согласована с AbstractController::buildCanonicalUrl().
+     * ЛОГИКА ЗЕРКАЛЬНО ИДЕНТИЧНА AbstractController::buildCanonicalUrl()
      */
     private function buildUrl(string $page, string $lang, array $extraParams = []): string
     {
-        $baseUrl = 'https://projecthumanity.space/';
+        $baseUrl = 'https://projecthumanity.space'; // Без слеша на конце для безопасной склейки
 
-        // Порядок параметров строго как в AbstractController: сначала page, потом lang
-        if ($page === 'home') {
-            $params = ['lang' => $lang];
-        } else {
-            $params = ['page' => $page, 'lang' => $lang];
+        // 1. Главная на русском = чистый корень
+        if ($page === 'home' && $lang === 'ru') {
+            return $baseUrl . '/';
         }
 
+        $params = [];
+
+        // 2. Добавляем page, только если это не главная
+        if ($page !== 'home') {
+            $params['page'] = $page;
+        }
+
+        // 3. Добавляем lang, только если это не язык по умолчанию (ru)
+        if ($lang !== 'ru') {
+            $params['lang'] = $lang;
+        }
+
+        // 4. Добавляем дополнительные параметры (например, doc для license)
         $params = array_merge($params, $extraParams);
 
-        // Разделитель '&' (не '&amp;'). Метод escapeXml сам превратит его в '&amp;' для XML.
-        return $baseUrl . '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+        // 5. Если параметров нет, возвращаем корень
+        if (empty($params)) {
+            return $baseUrl . '/';
+        }
+
+        return $baseUrl . '/?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
     }
 
     private function getPriority(string $page): string
@@ -148,9 +171,9 @@ class SitemapController implements ControllerInterface
     private function getChangefreq(string $page): string
     {
         return match ($page) {
-            'home', 'living_book' => 'daily',
-            'about', 'principles', 'books' => 'weekly',
-            'license', 'auth' => 'monthly',
+            'home', 'living_book' => 'weekly',
+            'about', 'principles', 'books' => 'monthly',
+            'license', 'auth' => 'yearly',
             default => 'weekly',
         };
     }
