@@ -6,6 +6,8 @@ namespace App\Http;
 
 use App\View\TemplateDataInterface;
 
+// src/Http/ViewRenderer.php
+
 class ViewRenderer
 {
 private string $includesPath;

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+// src/Http/Controllers/AbstractController.php
+
 use App\Infrastructure\ContainerInterface;
 use App\Http\ViewRenderer;
 use App\View\TemplateDataInterface;
@@ -47,7 +49,6 @@ abstract class AbstractController implements ControllerInterface
         if (property_exists($pageData, 'description') && !empty($pageData->description)) {
             $finalDescription = $pageData->description;
         }
-        // ============================
 
         $layoutData = [
             'lang_code' => $siteData['lang_code'],
@@ -70,23 +71,41 @@ abstract class AbstractController implements ControllerInterface
     }
 
     /**
-     * Формирует canonical URL для страницы.
-     * Контроллеры могут переопределять этот метод для страниц с дополнительными параметрами.
+     * Формирует canonical URL для страницы по строгим SEO-правилам.
+     * Главная страница на языке по умолчанию (ru) всегда имеет чистый URL без параметров.
      */
     protected function buildCanonicalUrl(string $page, string $lang): string
     {
-        $baseUrl = 'https://projecthumanity.space/';
+        // Убираем завершающий слеш для безопасной склейки
+        $baseUrl = rtrim('https://projecthumanity.space', '/');
 
-        if ($page === 'home') {
-            return $baseUrl . '?lang=' . $lang;
+        // Главное правило SEO: главная страница на русском = чистый корень
+        if ($page === 'home' && $lang === 'ru') {
+            return $baseUrl . '/';
         }
 
-        return $baseUrl . '?page=' . $page . '&lang=' . $lang;
+        $params = [];
+
+        // Добавляем page, только если это не главная страница
+        if ($page !== 'home') {
+            $params['page'] = $page;
+        }
+
+        // Добавляем lang, только если это не язык по умолчанию (ru)
+        if ($lang !== 'ru') {
+            $params['lang'] = $lang;
+        }
+
+        if (empty($params)) {
+            return $baseUrl . '/';
+        }
+
+        return $baseUrl . '/?' . http_build_query($params);
     }
 
     /**
      * Формирует hreflang URL для всех языков.
-     * Контроллеры могут переопределять этот метод для страниц с дополнительными параметрами.
+     * Автоматически использует правильные canonical URL благодаря вызову buildCanonicalUrl.
      */
     protected function buildHreflangUrls(string $page): array
     {
@@ -98,7 +117,7 @@ abstract class AbstractController implements ControllerInterface
             $urls[$langCode] = $this->buildCanonicalUrl($page, $langCode);
         }
 
-        // x-default на основной язык
+        // x-default всегда указывает на основную версию (русскую, чистый URL)
         $urls['x-default'] = $this->buildCanonicalUrl($page, 'ru');
 
         return $urls;
