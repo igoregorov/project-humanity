@@ -1,39 +1,83 @@
 <?php
 // layout.php
+declare(strict_types=1);
+
 // Ожидаем, что $layoutData и $contentHtml будут переданы сюда из ViewRenderer
 // extract() в render() уже передал переменные
 
-/** @var array $layoutData */ // Данные для layout
-/** @var string $contentHtml */ // Результат рендеринга основного шаблона (main_content.php и т.п.)
+/** @var array $layoutData */
+/** @var string $contentHtml */
 
-// Извлекаем данные из $layoutData
 $lang_code = (string) ($layoutData['lang_code'] ?? 'ru');
-$site_title = (string) ($layoutData['site_title'] ?? '');
+$site_title = (string) ($layoutData['site_title'] ?? 'Проект Человечество');
 $page_title = (string) ($layoutData['page_title'] ?? '');
 $description = (string) ($layoutData['description'] ?? '');
 $version = (string) ($layoutData['version'] ?? '1.0');
 $page = (string) ($layoutData['page'] ?? 'home');
 
-// Извлекаем готовые HTML строки для компонентов
 $navHtml = $layoutData['nav_html'] ?? '';
 $footerHtml = $layoutData['footer_html'] ?? '';
-
-// Новые переменные для системы сайдбаров
 $left_sidebar_html = $layoutData['left_sidebar_html'] ?? '';
 $right_sidebar_html = $layoutData['right_sidebar_html'] ?? '';
-$has_left_sidebar = $layoutData['has_left_sidebar'] ?? false;
-$has_right_sidebar = $layoutData['has_right_sidebar'] ?? false;
+$has_left_sidebar = (bool) ($layoutData['has_left_sidebar'] ?? false);
+$has_right_sidebar = (bool) ($layoutData['has_right_sidebar'] ?? false);
 
-// Canonical и hreflang из контроллера
-$canonicalUrl = (string) ($layoutData['canonical_url'] ?? 'https://projecthumanity.space/');
 $hreflangUrls = (array) ($layoutData['hreflang_urls'] ?? []);
 
-// Сохраняем текущие query-параметры при переключении языка
+// ---------------------------------------------------------
+// 1. ЖЕЛЕЗОБЕТОННАЯ ГЕНЕРАЦИЯ CANONICAL URL
+// ---------------------------------------------------------
+// Если контроллер передал правильный URL, используем его.
+// Если нет — генерируем его сами по строгим SEO-правилам.
+$baseUrl = 'https://projecthumanity.space'; // В идеале брать из $config['app']['base_url']
+
+if (!empty($layoutData['canonical_url'])) {
+    $canonicalUrl = (string) $layoutData['canonical_url'];
+} else {
+    // Главное правило SEO: главная страница на русском = чистый корень
+    if ($page === 'home' && $lang_code === 'ru') {
+        $canonicalUrl = $baseUrl . '/';
+    } else {
+        $canonParams = [];
+        if ($page !== 'home') {
+            $canonParams['page'] = $page;
+        }
+        if ($lang_code !== 'ru') {
+            $canonParams['lang'] = $lang_code;
+        }
+
+        if (empty($canonParams)) {
+            $canonicalUrl = $baseUrl . '/';
+        } else {
+            $canonicalUrl = $baseUrl . '/?' . http_build_query($canonParams);
+        }
+    }
+}
+
+// ---------------------------------------------------------
+// 2. УМНАЯ ГЕНЕРАЦИЯ ССЫЛОК ДЛЯ ПЕРЕКЛЮЧЕНИЯ ЯЗЫКА
+// ---------------------------------------------------------
 $queryParams = $_GET;
 unset($queryParams['lang']);
-$queryParams['page'] = $page;
-$ruHref = '?' . http_build_query(array_merge($queryParams, ['lang' => 'ru']));
-$enHref = '?' . http_build_query(array_merge($queryParams, ['lang' => 'en']));
+
+// Не добавляем page=home, чтобы URL оставался чистым
+if ($page !== 'home') {
+    $queryParams['page'] = $page;
+}
+
+// Ссылка на RU
+if ($page === 'home' && $lang_code === 'ru') {
+    $ruHref = '/'; // Абсолютно чистый URL
+} else {
+    $ruParams = $queryParams;
+    $ruParams['lang'] = 'ru';
+    $ruHref = '/?' . http_build_query($ruParams);
+}
+
+// Ссылка на EN
+$enParams = $queryParams;
+$enParams['lang'] = 'en';
+$enHref = '/?' . http_build_query($enParams);
 
 $escapeAttr = static fn (string $value): string =>
 htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -65,9 +109,10 @@ htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         <p class="tagline"><?= $escapeAttr($description) ?></p>
         <p><small><?= $escapeAttr($version) ?></small></p>
         <?= $navHtml ?>
+
         <div class="lang-switch">
-            <a href="<?= $escapeAttr($ruHref) ?>"<?= $lang_code === 'ru' ? ' style="opacity: 1;"' : '' ?>>RU</a>
-            <a href="<?= $escapeAttr($enHref) ?>"<?= $lang_code === 'en' ? ' style="opacity: 1;"' : '' ?>>EN</a>
+            <a href="<?= $escapeAttr($ruHref) ?>"<?= $lang_code === 'ru' ? ' style="opacity: 1; font-weight: bold;"' : '' ?>>RU</a>
+            <a href="<?= $escapeAttr($enHref) ?>"<?= $lang_code === 'en' ? ' style="opacity: 1; font-weight: bold;"' : '' ?>>EN</a>
         </div>
     </header>
 
