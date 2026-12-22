@@ -65,6 +65,8 @@
 - `includes/layout.php` экранирует `$page`, `$lang_code`, `$site_title`, `$page_title`, `$description`, `$version` через `htmlspecialchars(..., ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')`.
 - `bootstrap.php` теперь блокирует запросы с неразрешёнными хостами на уровне PHP (403 Forbidden) с поддержкой whitelist доменов.
 - `layout.php` генерирует абсолютные canonical URL с принудительным использованием домена `projecthumanity.space` для борьбы с клонами в поисковых системах.
+- **Архитектурное улучшение SEO:** `AbstractController::renderPage` теперь автоматически проверяет наличие свойств `title` и `description` в передаваемом объекте данных (`TemplateDataInterface`). Если они есть, они переопределяют глобальные значения, позволяя динамическим страницам (например, ридеру книг) иметь уникальные `<title>` и `<meta name="description">`.
+- `BooksController` переопределяет методы генерации URL, корректно включая параметры `book` и `action=read` в `canonical` и `hreflang` ссылки, что предотвращает ошибки дублирования контента в поисковых системах.
 
 ### Security
 
@@ -83,6 +85,7 @@
 
 ### Fixed
 
+- **Исправлена критическая ошибка индексации в Google Search Console:** страницы чтения книг больше не определяются как "Дубликат без указанной пользователем канонической версии" или Soft 404. Теперь каждая книга имеет уникальный `<title>`, `<meta description>` и корректный `canonical` URL.
 - Устранена потенциальная уязвимость при обработке путей к файлам через `basename`, `realpath` и проверку границ директории.
 - Исправлены ошибки парсинга JSON при некорректной структуре файлов, добавлена обработка `json_last_error()`.
 - Исправлен путь к favicon: вместо `/public_html/favicon.ico` теперь `/favicon.ico`.

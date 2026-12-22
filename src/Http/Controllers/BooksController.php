@@ -70,4 +70,42 @@ final class BooksController extends AbstractController
 
         return $this->renderPage('page_books.php', $data, $page, $lang);
     }
+
+    protected function buildCanonicalUrl(string $page, string $lang): string
+    {
+        // Если это режим чтения, добавляем параметры книги в canonical
+        if (isset($_GET['action'], $_GET['book']) && $_GET['action'] === 'read') {
+            $bookSlug = urlencode($_GET['book']);
+            return 'https://projecthumanity.space/?page=' . urlencode($page) .
+                '&book=' . $bookSlug .
+                '&action=read&lang=' . urlencode($lang);
+        }
+
+        return parent::buildCanonicalUrl($page, $lang);
+    }
+
+    protected function buildHreflangUrls(string $page): array
+    {
+        // Если это режим чтения, генерируем hreflang с параметрами книги для всех языков
+        if (isset($_GET['action'], $_GET['book']) && $_GET['action'] === 'read') {
+            $config = $this->container->get('config');
+            $allowedLanguages = $config['app']['allowed_languages'] ?? ['ru', 'en'];
+            $bookSlug = urlencode($_GET['book']);
+            $pageEncoded = urlencode($page);
+
+            $urls = [];
+            foreach ($allowedLanguages as $langCode) {
+                $urls[$langCode] = 'https://projecthumanity.space/?page=' . $pageEncoded .
+                    '&book=' . $bookSlug .
+                    '&action=read&lang=' . urlencode($langCode);
+            }
+            $urls['x-default'] = 'https://projecthumanity.space/?page=' . $pageEncoded .
+                '&book=' . $bookSlug .
+                '&action=read&lang=ru';
+
+            return $urls;
+        }
+
+        return parent::buildHreflangUrls($page);
+    }
 }
