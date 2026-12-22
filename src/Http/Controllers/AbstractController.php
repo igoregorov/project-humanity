@@ -34,15 +34,26 @@ abstract class AbstractController implements ControllerInterface
         $leftSidebarContent = $preparedData['left_sidebar_content'];
         $rightSidebarContent = $preparedData['right_sidebar_content'];
 
-        // Формируем canonical и hreflang
         $canonicalUrl = $this->buildCanonicalUrl($page, $lang);
         $hreflangUrls = $this->buildHreflangUrls($page);
+
+        $finalPageTitle = $siteData['page_title'];
+        $finalDescription = $siteData['description'];
+
+        // Если объект данных содержит свой заголовок, берем его
+        if (property_exists($pageData, 'title') && !empty($pageData->title)) {
+            $finalPageTitle = $pageData->title;
+        }
+        if (property_exists($pageData, 'description') && !empty($pageData->description)) {
+            $finalDescription = $pageData->description;
+        }
+        // ============================
 
         $layoutData = [
             'lang_code' => $siteData['lang_code'],
             'site_title' => $siteData['site_title'],
-            'page_title' => $siteData['page_title'],
-            'description' => $siteData['description'],
+            'page_title' => $finalPageTitle,
+            'description' => $finalDescription,
             'version' => $siteData['version'],
             'page' => $page,
             'canonical_url' => $canonicalUrl,
